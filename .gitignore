@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+work_dirs/
+nohup_logs/
+*.log
+
+data/*
+!data/HateMM/
+data/HateMM/*
+!data/HateMM/folds/
+!data/HateMM/allFoldDetails.npy
+
+.idea/
+.vscode/
+.DS_Store

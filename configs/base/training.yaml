@@ -1,0 +1,158 @@
+experiment:
+  name: "debug_experiment_HateMM"
+
+work_dir:
+  base: "./work_dirs/${experiment.name}"
+  train:
+    log_dir: "${work_dir.base}/logs"
+    checkpoint_dir: "${work_dir.base}/checkpoints"
+    tensorboard_dir: "${work_dir.base}/tensorboard"
+  inference:
+    predictions_dir: "${work_dir.base}/predictions"
+    attention_weights_dir: "${work_dir.base}/attention_weights"
+    visualization_dir: "${work_dir.base}/visualizations"
+
+dataset:
+  name: "hatemm_dataset"
+  root: "./data/HateMM"
+
+  modalities:
+
+    video:
+      type: vit
+      enabled: true
+      dir: "${dataset.root}/extracted_video_features_ViT_noPadding"
+      feature_dim: 768
+
+    audio:
+      type: vggish
+      enabled: true
+      dir: "${dataset.root}/extracted_audio_features_vggish"
+      feature_dim: 128
+
+    text:
+      type: bert
+      enabled: true
+      dir: "${dataset.root}/extracted_text_frame_features_bert"
+      feature_dim: 768
+
+    multi_modal:
+      dir: "${dataset.root}/extracted_multi_modal_features"
+      feature_dim: 1664
+
+  labels:
+    file: "${dataset.root}/label.txt"
+    frame_labels: "${dataset.root}/video_frame_level_labels.npy"
+
+  dataset_splits:
+    split_id: 1
+    train: "${dataset.root}/folds/fold${dataset.dataset_splits.split_id}_train.txt"
+    test: "${dataset.root}/folds/fold${dataset.dataset_splits.split_id}_test.txt"
+    val: "${dataset.root}/folds/fold${dataset.dataset_splits.split_id}_val.txt"
+
+model:
+  type: "CBranch"
+  modality: "text"
+  input_dim: ${dataset.modalities.${model.modality}.feature_dim}
+  hidden_dim: 256
+  dropout: 0.1
+  layer_norm: true
+
+loss:
+  type: "mil"
+  pooling_method: "top_k_adaptive"
+
+  k_adaptive: 3
+  weights: [1.0, 1.0]
+  focal_gamma: 2.0
+  label_smoothing: 0.1
+
+  smooth_type: "l1"
+  temporal_smooth_weight: 0.1
+
+training:
+  device_id: 1
+  seed: 66
+  device: "cuda:${training.device_id}"
+  max_epochs: 100
+  num_workers: 4
+  pin_memory: true
+
+  batch_size:
+    train: 32
+    val: 1
+    test: 1
+
+  optimizer:
+    type: "AdamW"
+    lr: 1e-4
+    weight_decay: 0.01
+    eps: 1e-8
+    betas: [0.9, 0.999]
+
+  scheduler:
+    type: "CosineAnnealingLR"
+    T_max: ${training.max_epochs}
+    eta_min: 1e-6
+
+
+  early_stopping:
+    patience: 10
+    monitor: "val_frame_ap"
+    mode: "max"
+
+  clip_grad_norm: 1.0
+
+checkpointing:
+  enabled: true
+  monitor: "frame_ap"
+  mode: "max"
+  save_top_k: 3
+  dirpath: "${work_dir.train.checkpoint_dir}"
+  filename: "epoch={epoch:d}-val_frame_ap={frame_ap:.3f}"
+  save_last: true
+  filename_last: "last-epoch={epoch:d}-val_frame_ap={frame_ap:.3f}"
+
+
+logging:
+  log_level: "INFO"
+  save_interval: 1
+  log_interval: 100
+
+  tensorboard:
+    enabled: true
+    flush_secs: 30
+    log_dir: "${work_dir.train.tensorboard_dir}"
+
+evaluation:
+  metrics:
+    frame_level: ["accuracy", "auc", "ap", "f1"]
+    video_level: ["accuracy", "auc", "ap", "f1"]
+    thresholds:
+      frame: 0.5
+      video: 0.5
+    mil_pooling_method: ["top_k_adaptive"]
+    k_adaptive: 3
+
+  inference:
+    batch_size: 1
+    save:
+      predictions: true
+      attention_weights: false
+      features: false
+    visualization:
+      enabled: true
+      types: ["attention", "predictions", "scores"]
+
+visualization:
+  save_viz_data: false
+  attention_maps: true
+  feature_distributions: true
+  confusion_matrix: true
+  save_interval: 50
+  save_first_last: true
+
+  tensorboard_plot_config:
+    mode: "fixed_n"
+    index: 0
+    max_samples: 200
